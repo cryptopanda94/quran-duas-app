@@ -9,6 +9,20 @@
   try { console.log('QD headers ' + JSON.stringify((C.PluginHeaders || []).map((h) => h.name))); } catch (e) {}
   const LN = C.registerPlugin('LocalNotifications');
   const WB = C.registerPlugin('WidgetBridge');
+  // Android draws edge-to-edge: colour the strips behind the status and navigation bars like the page
+  if (platform === 'android') {
+    const bars = () => {
+      try {
+        let hex = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toLowerCase();
+        if (/^#[0-9a-f]{3}$/.test(hex)) hex = '#' + [...hex.slice(1)].map(x => x + x).join('');
+        if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+        const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+        WB.setBars({ color: hex, dark: (0.299 * r + 0.587 * g + 0.114 * b) < 140 }).catch(() => {});
+      } catch (e) {}
+    };
+    new MutationObserver(bars).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bars); else setTimeout(bars, 0);
+  }
   const AppP = C.registerPlugin('App');
   const store = {
     get(k, d) { try { const v = localStorage.getItem('qr_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },

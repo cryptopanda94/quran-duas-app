@@ -7,14 +7,20 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 
+import androidx.activity.EdgeToEdge;
+
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Draw edge-to-edge on every Android version (Android 15+ does this anyway). Capacitor's SystemBars
+        // pads the content by the status / navigation bar insets, so nothing sits under the bars.
+        EdgeToEdge.enable(this);
         registerPlugin(WidgetBridgePlugin.class);   // app -> widgets data
         createAzanChannels();
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setBackgroundColor(0xFFE8F2FA);   // Sky until the page sends its theme colour
     }
 
     /**
