@@ -66,6 +66,17 @@ def submit():
     ver, bn, notes = os.environ['VERSION'].strip(), os.environ['BUILD'].strip(), os.environ.get('WHATS_NEW', '').strip()
     vs = versions()
     busy = [v for v in vs if state(v['attributes']) in ('WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'PROCESSING_FOR_APP_STORE', 'PENDING_APPLE_RELEASE')]
+    if busy and state(busy[0]['attributes']) == 'WAITING_FOR_REVIEW' and busy[0]['attributes']['versionString'] == ver:
+        # same version still waiting: take it out of review so the newer build can be attached
+        for s in submissions():
+            if s['attributes'].get('state') == 'WAITING_FOR_REVIEW':
+                c, _ = call('PATCH', f"/v1/reviewSubmissions/{s['id']}", {'data': {'type': 'reviewSubmissions', 'id': s['id'], 'attributes': {'canceled': True}}})
+                print('Took version', ver, 'out of review' if c < 300 else '(cancel failed)')
+        for _ in range(36):
+            time.sleep(10)
+            vs = versions()
+            if any(state(v['attributes']) in EDITABLE for v in vs): break
+        busy = [v for v in vs if state(v['attributes']) in ('WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'PROCESSING_FOR_APP_STORE', 'PENDING_APPLE_RELEASE')]
     if busy:
         print('STOP: version', busy[0]['attributes']['versionString'], 'is', state(busy[0]['attributes']), '- nothing was changed.'); return 2
     edit = [v for v in vs if state(v['attributes']) in EDITABLE]
@@ -97,8 +108,6 @@ def submit():
     if notes:
         _, j = call('GET', f'/v1/appStoreVersions/{vid}/appStoreVersionLocalizations?limit=50')
         for loc in j.get('data', []):
-            if (loc['attributes'].get('whatsNew') or '').strip():      # already written in App Store Connect: leave it
-                print("What's New already filled for", loc['attributes']['locale'], '- kept'); continue
             c, _ = call('PATCH', f"/v1/appStoreVersionLocalizations/{loc['id']}", {'data': {'type': 'appStoreVersionLocalizations', 'id': loc['id'], 'attributes': {'whatsNew': notes}}})
             print("What's New set for", loc['attributes']['locale'], '' if c < 300 else '(failed)')
 
