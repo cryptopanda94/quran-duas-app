@@ -161,7 +161,7 @@ jobs:
           name: quran-duas-release-apk
           path: dist/QuranDuas.apk
       - name: Publish APK to website (commit message contains [apk])
-        if: ${{ contains(github.event.head_commit.message, '[apk]') && hashFiles('dist/QuranDuas.apk') != '' }}
+        if: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]')) && hashFiles('dist/QuranDuas.apk') != '' }}
         run: |
           git fetch origin gh-pages --depth=1
           git worktree add ../site origin/gh-pages
@@ -173,6 +173,7 @@ jobs:
           mkdir -p ../site/app
           cp www/index.html www/*.js www/*.json www/*.mp3 ../site/app/
           cp -r www/fonts ../site/app/
+          [ -d www/fiqh-s ] && cp -r www/fiqh-s ../site/app/ || true
           cp www/silent.wav ../site/app/ 2>/dev/null || true
           cd ../site
           git config user.name "github-actions[bot]"
