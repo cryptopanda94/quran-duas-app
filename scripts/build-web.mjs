@@ -87,6 +87,9 @@ copyFileSync(join(src, 'native.js'), join(www, 'native.js'));
 }
 copyFileSync(join(src, 'azan.mp3'), join(www, 'azan.mp3'));
 copyFileSync(join(src, 'data', 'fiqh_khamenei.json'), join(www, 'fiqh-khamenei.json'));   // Fiqh: loaded only when the section is opened
+copyFileSync(join(src, 'data', 'fiqh_sistani.json'), join(www, 'fiqh-sistani.json'));
+mkdirSync(join(www, 'fiqh-s'), { recursive: true });
+for (const f of readdirSync(join(src, 'fiqh-s'))) copyFileSync(join(src, 'fiqh-s', f), join(www, 'fiqh-s', f));   // page images of Islamic Laws
 for (const f of readdirSync(src)) if (/^azan_.+\.mp3$/.test(f)) copyFileSync(join(src, f), join(www, f));   // full azans
 for (const f of readdirSync(join(root, 'native', 'shared'))) if (f.endsWith('.wav'))                     // iOS notification sound sources
   copyFileSync(join(root, 'native', 'shared', f), join(www, f));
