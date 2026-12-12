@@ -73,6 +73,10 @@ public final class WidgetData {
         AyahWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, AyahWidget.class)));
         AyahWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, AyahWidgetLarge.class)));
         PrayerWidgetLarge.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, PrayerWidgetLarge.class)));
+        IslamicDateWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, IslamicDateWidget.class)));
+        IslamicCalendarWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, IslamicCalendarWidget.class)));
+        PrayedWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, PrayedWidget.class)));
+        VerseNightWidget.updateAll(ctx, m, m.getAppWidgetIds(new ComponentName(ctx, VerseNightWidget.class)));
     }
 
     /** Wake up at the next prayer time (or next midnight) to redraw. Inexact is fine for a widget. */

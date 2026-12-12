@@ -125,6 +125,10 @@ function setupAndroid() {
   addStr('widget_ayah_desc', 'Ayah of the day in Arabic and English');
   addStr('widget_prayer_large_desc', 'Next prayer, countdown and the next five prayer times');
   addStr('widget_ayah_large_desc', 'Ayah of the day, large: the whole verse in Arabic and English');
+  addStr('widget_islamic_date_desc', 'Today’s Hijri date and the next event');
+  addStr('widget_islamic_calendar_desc', 'Hijri date with the whole month and its events');
+  addStr('widget_prayed_desc', 'How many of today’s five prayers you have prayed');
+  addStr('widget_verse_night_desc', 'Verse of the day in a dark blue style');
   s = s.replace(/(<string name="app_name">)[^<]*(<\/string>)/, '$1Quran &amp; Duas$2')
        .replace(/(<string name="title_activity_main">)[^<]*(<\/string>)/, '$1Quran &amp; Duas$2');
   writeFileSync(strings, s);
@@ -147,6 +151,9 @@ function setupAndroid() {
   if (!m.includes('.AyahWidget')) m = m.replace('</application>', receiver('AyahWidget', 'Ayah of the Day', 'ayah_widget_info') + '\n    </application>');
   if (!m.includes('.PrayerWidgetLarge"')) m = m.replace('</application>', receiver('PrayerWidgetLarge', 'Prayer Times · Large', 'prayer_widget_large_info') + '\n    </application>');
   if (!m.includes('.AyahWidgetLarge"')) m = m.replace('</application>', receiver('AyahWidgetLarge', 'Ayah of the Day · Large', 'ayah_widget_large_info') + '\n    </application>');
+  for (const [cls, label, info] of [['IslamicDateWidget', 'Islamic Date', 'islamic_date_widget_info'], ['IslamicCalendarWidget', 'Islamic Calendar', 'islamic_calendar_widget_info'],
+    ['PrayedWidget', 'Prayers Today', 'prayed_widget_info'], ['VerseNightWidget', 'Verse of the Day · Night', 'verse_night_widget_info']])
+    if (!m.includes(`.${cls}"`)) m = m.replace('</application>', receiver(cls, label, info) + '\n    </application>');
   writeFileSync(man, m);
   ok('AndroidManifest: widgets, notification & alarm permissions');
 }

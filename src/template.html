@@ -217,6 +217,12 @@ details.merits .men{font-size:var(--en-size);line-height:1.65;white-space:pre-li
 .next .cd{font-size:15px;font-variant-numeric:tabular-nums}
 .ptable .pr{display:flex;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line);gap:10px}
 .ptable .pr:last-child{border:0}
+.pchk{flex:none;width:26px;height:26px;border-radius:50%;border:1.6px solid var(--line);background:none;padding:0;display:grid;place-items:center;cursor:pointer}
+.pchk svg{width:15px;height:15px;fill:none;stroke:transparent;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.pchk.on{background:var(--accent);border-color:var(--accent)}.pchk.on svg{stroke:#fff}
+.pchk-gap{flex:none!important;width:26px}
+.ptable .pr b{white-space:nowrap;flex:none;width:auto;min-width:72px}
+.ptable .pr{gap:8px}.ptable .pr span{min-width:0}.ptable .pr .ur{flex-shrink:1;min-width:0;overflow:hidden}
 .ptable .pr span{flex:1;font-size:15px}
 .ptable .pr .ur{font-family:"Noto Nastaliq Urdu",serif;color:var(--muted);font-size:13px;flex:none;width:86px;white-space:nowrap;text-align:right;line-height:1.6}
 .ptable .pr b{font-variant-numeric:tabular-nums;font-weight:600;width:84px;text-align:right}

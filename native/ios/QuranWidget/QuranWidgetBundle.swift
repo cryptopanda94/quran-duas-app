@@ -16,7 +16,22 @@ private let paleGrad = LinearGradient(colors: [Color.white, Color(red: 0.91, gre
 struct WPrayer: Codable { let k: String; let n: String; let u: String; let t: Double
     var date: Date { Date(timeIntervalSince1970: t / 1000) } }
 struct WAyah: Codable { let d: String; let ref: String; let ar: String; let en: String }
-struct WPayload: Codable { let loc: String; let prayers: [WPrayer]; let ayahs: [WAyah]; let hijri: String? }
+struct WDay: Codable { let d: String; let hd: Int; let hm: Int; let hy: Int; let w: Int; let ev: [WEv] }
+/// An event is sent as [kind, title]: kind 1 = joy (green), 0 = grief (red), 2 = other (gold).
+struct WEv: Codable {
+    let k: Int; let t: String
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        k = (try? c.decode(Int.self)) ?? 2
+        t = (try? c.decode(String.self)) ?? ""
+    }
+    func encode(to encoder: Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(k); try c.encode(t) }
+}
+struct WPrayed: Codable { let d: String; let k: [String] }
+struct WPayload: Codable {
+    let loc: String; let prayers: [WPrayer]; let ayahs: [WAyah]; let hijri: String?
+    let months: [String]?; let cal: [WDay]?; let prayed: WPrayed?
+}
 
 private func loadPayload() -> WPayload? {
     guard let s = UserDefaults(suiteName: appGroup)?.string(forKey: "widgetData"),
@@ -318,6 +333,308 @@ struct AyahWidget: Widget {
     }
 }
 
+// MARK: - Night style shared by the date, calendar, prayers and verse widgets
+
+private let nightGrad = LinearGradient(colors: [Color(red: 0.086, green: 0.149, blue: 0.231), Color(red: 0.051, green: 0.094, blue: 0.157)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+private let verseGrad = RadialGradient(colors: [Color(red: 0.25, green: 0.47, blue: 0.71), Color(red: 0.11, green: 0.28, blue: 0.46), Color(red: 0.06, green: 0.15, blue: 0.25)],
+                                       center: UnitPoint(x: 0.3, y: 0.2), startRadius: 4, endRadius: 330)
+private let goldN  = Color(red: 0.89, green: 0.71, blue: 0.33)          // #e3b453
+private let mutedN = Color(red: 0.62, green: 0.69, blue: 0.77)          // #9fb0c4
+private let softN  = Color(red: 0.87, green: 0.91, blue: 0.94)          // #dfe7f0
+private let trackN = Color(red: 0.15, green: 0.22, blue: 0.31)          // #26384f
+private let joyC   = Color(red: 0.24, green: 0.81, blue: 0.49)
+private let griefC = Color(red: 0.94, green: 0.38, blue: 0.35)
+
+private func evColor(_ k: Int) -> Color { k == 1 ? joyC : (k == 0 ? griefC : goldN) }
+
+/// Small app mark in the corner, like the app icon.
+private struct AppMark: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5).fill(brand)
+            Image(systemName: "moon.fill").font(.system(size: 9, weight: .bold)).foregroundColor(.white)
+        }.frame(width: 18, height: 18)
+    }
+}
+
+private func weekdayName(_ d: Date) -> String {
+    let f = DateFormatter(); f.dateFormat = "EEEE"; return f.string(from: d).uppercased()
+}
+private func shortDate(_ d: Date) -> String {
+    let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f.string(from: d)
+}
+
+struct DayEntry: TimelineEntry {
+    let date: Date
+    let day: WDay?
+    let monthName: String
+    let month: [WDay]          // every day of this Hijri month that the app sent
+    let next: (days: Int, ev: WEv)?
+}
+
+private func makeDayEntry(_ p: WPayload?, at date: Date) -> DayEntry {
+    guard let p = p, let cal = p.cal, let today = cal.first(where: { $0.d == dayKey(date) }) else {
+        return DayEntry(date: date, day: nil, monthName: "", month: [], next: nil)
+    }
+    let months = p.months ?? []
+    let name = today.hm >= 1 && today.hm <= months.count ? months[today.hm - 1] : ""
+    let month = cal.filter { $0.hm == today.hm && $0.hy == today.hy }
+    var next: (Int, WEv)? = nil
+    if let i = cal.firstIndex(where: { $0.d == today.d }) {
+        for j in i..<cal.count { if let e = cal[j].ev.first { next = (j - i, e); break } }
+    }
+    return DayEntry(date: date, day: today, monthName: name, month: month, next: next.map { (days: $0.0, ev: $0.1) })
+}
+
+struct DayProvider: TimelineProvider {
+    func placeholder(in context: Context) -> DayEntry {
+        DayEntry(date: Date(), day: WDay(d: "", hd: 24, hm: 6, hy: 1448, w: 5, ev: []), monthName: "Jumada al-Thani", month: [], next: nil)
+    }
+    func getSnapshot(in context: Context, completion: @escaping (DayEntry) -> Void) {
+        let e = makeDayEntry(loadPayload(), at: Date()); completion(e.day == nil ? placeholder(in: context) : e)
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<DayEntry>) -> Void) {
+        let p = loadPayload(), cal = Calendar.current
+        var es = [makeDayEntry(p, at: Date())]
+        for i in 1..<8 { es.append(makeDayEntry(p, at: cal.startOfDay(for: cal.date(byAdding: .day, value: i, to: Date())!))) }
+        completion(Timeline(entries: es, policy: .atEnd))
+    }
+}
+
+private struct EventLine: View {
+    let next: (days: Int, ev: WEv)?
+    var body: some View {
+        if let n = next {
+            let lbl = n.days == 0 ? "TODAY" : (n.days == 1 ? "TOMORROW" : "IN \(n.days) DAYS")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Circle().fill(evColor(n.ev.k)).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 1 }
+                (Text(lbl + "  ").font(.system(size: 9.5, weight: .bold)).foregroundColor(goldN)
+                 + Text(n.ev.t).font(.system(size: 10.5, weight: .medium)).foregroundColor(softN))
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
+private struct DateBlock: View {
+    let e: DayEntry
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(weekdayName(e.date)).font(.system(size: 10.5, weight: .bold)).kerning(0.9).foregroundColor(goldN)
+            Text("\(e.day?.hd ?? 0)").font(.system(size: 38, weight: .semibold)).foregroundColor(.white).padding(.top, 2)
+            Text(e.monthName).font(.system(size: 13.5, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.8)
+            Text("\(e.day?.hy ?? 0) AH · \(shortDate(e.date))").font(.system(size: 11, weight: .medium)).foregroundColor(mutedN).lineLimit(1)
+            Spacer(minLength: 6)
+            EventLine(next: e.next)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+struct IslamicDateView: View {
+    @Environment(\.widgetFamily) var family
+    let entry: DayEntry
+    var body: some View {
+        Group {
+            if entry.day == nil {
+                Text("Open Quran & Duas once to load the Islamic calendar").font(.system(size: 13, weight: .medium)).foregroundColor(.white).multilineTextAlignment(.center)
+            } else if family == .accessoryInline {
+                Text("\(entry.day!.hd) \(entry.monthName) \(entry.day!.hy)")
+            } else if family == .accessoryRectangular {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(entry.day!.hd) \(entry.monthName)").font(.system(size: 16, weight: .bold)).lineLimit(1)
+                    Text("\(entry.day!.hy) AH").font(.system(size: 13))
+                    if let n = entry.next { Text((n.days == 0 ? "Today: " : "In \(n.days)d: ") + n.ev.t).font(.system(size: 11)).lineLimit(1).opacity(0.8) }
+                }
+            } else {
+                ZStack(alignment: .topTrailing) { DateBlock(e: entry); AppMark() }
+            }
+        }
+        .widgetBackground(nightGrad, accessory: isAccessory(family))
+    }
+}
+
+struct IslamicDateWidget: Widget {
+    let kind = "IslamicDateWidget"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: DayProvider()) { IslamicDateView(entry: $0) }
+            .configurationDisplayName("Islamic Date")
+            .description("Today's Hijri date and the next event from the Shia calendar.")
+            .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct IslamicCalendarView: View {
+    let entry: DayEntry
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+    var body: some View {
+        Group {
+            if entry.day == nil {
+                Text("Open Quran & Duas once to load the Islamic calendar").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    DateBlock(e: entry).frame(width: 132)
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text("\(entry.monthName.uppercased()) \(entry.day!.hy)").font(.system(size: 9.5, weight: .bold)).kerning(0.8)
+                                .foregroundColor(mutedN).lineLimit(1).minimumScaleFactor(0.7)
+                            Spacer(minLength: 2)
+                            AppMark()
+                        }
+                        LazyVGrid(columns: cols, spacing: 1) {
+                            ForEach(Array(["M", "T", "W", "T", "F", "S", "S"].enumerated()), id: \.offset) { _, d in
+                                Text(d).font(.system(size: 9.5, weight: .semibold)).foregroundColor(Color(red: 0.5, green: 0.56, blue: 0.65)).frame(height: 15)
+                            }
+                            ForEach(cells.indices, id: \.self) { i in cell(cells[i]) }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .widgetBackground(nightGrad)
+    }
+    /// Blank cells before the 1st (weeks start on Monday), then the days of the month.
+    private var cells: [WDay?] {
+        guard let first = entry.month.first else { return [] }
+        let lead = (first.w + 6) % 7
+        return Array(repeating: nil, count: lead) + entry.month.map { Optional($0) }
+    }
+    @ViewBuilder private func cell(_ d: WDay?) -> some View {
+        if let d = d {
+            let isToday = d.d == entry.day?.d
+            ZStack(alignment: .bottom) {
+                Text("\(d.hd)").font(.system(size: 10.5, weight: isToday ? .bold : .medium))
+                    .foregroundColor(isToday ? Color(red: 0.06, green: 0.1, blue: 0.16) : softN)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(isToday ? goldN : Color.clear))
+                if let e = d.ev.first, !isToday { Circle().fill(evColor(d.ev.contains { $0.k == 0 } ? 0 : e.k)).frame(width: 4, height: 4).offset(y: 2) }
+            }.frame(height: 18)
+        } else {
+            Color.clear.frame(height: 18)
+        }
+    }
+}
+
+struct IslamicCalendarWidget: Widget {
+    let kind = "IslamicCalendarWidget"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: DayProvider()) { IslamicCalendarView(entry: $0) }
+            .configurationDisplayName("Islamic Calendar")
+            .description("Today's Hijri date with the whole month. Green dots are births and Eids, red dots are martyrdoms.")
+            .supportedFamilies([.systemMedium])
+    }
+}
+
+// MARK: - Prayers today (ring)
+
+struct PrayedEntry: TimelineEntry {
+    let date: Date
+    let done: Int
+    let next: WPrayer?
+    let hasData: Bool
+}
+
+struct PrayedProvider: TimelineProvider {
+    func placeholder(in context: Context) -> PrayedEntry {
+        PrayedEntry(date: Date(), done: 3, next: WPrayer(k: "maghrib", n: "Maghrib", u: "مغرب", t: Date().addingTimeInterval(5400).timeIntervalSince1970 * 1000), hasData: true)
+    }
+    func getSnapshot(in context: Context, completion: @escaping (PrayedEntry) -> Void) {
+        completion(loadPayload() == nil ? placeholder(in: context) : entry(loadPayload(), Date()))
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PrayedEntry>) -> Void) {
+        let p = loadPayload(), now = Date(), cal = Calendar.current
+        var times = [now]
+        if let p = p { times += p.prayers.map { $0.date }.filter { $0 > now }.prefix(10) }
+        times.append(cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now)!))
+        times = Array(Set(times)).sorted()
+        completion(Timeline(entries: times.map { entry(p, $0) }, policy: .atEnd))
+    }
+    private func entry(_ p: WPayload?, _ d: Date) -> PrayedEntry {
+        guard let p = p else { return PrayedEntry(date: d, done: 0, next: nil, hasData: false) }
+        let done = (p.prayed?.d == dayKey(d)) ? min(5, p.prayed?.k.count ?? 0) : 0
+        let next = p.prayers.sorted { $0.t < $1.t }.first { $0.date > d.addingTimeInterval(1) }
+        return PrayedEntry(date: d, done: done, next: next, hasData: true)
+    }
+}
+
+struct PrayedView: View {
+    let entry: PrayedEntry
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("PRAYERS TODAY").font(.system(size: 10.5, weight: .bold)).kerning(0.9).foregroundColor(goldN)
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().stroke(trackN, lineWidth: 7)
+                        Circle().trim(from: 0, to: CGFloat(entry.done) / 5)
+                            .stroke(goldN, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }.frame(width: 58, height: 58)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("\(entry.done)/5").font(.system(size: 22, weight: .bold)).foregroundColor(.white)
+                        Text("prayed").font(.system(size: 11, weight: .medium)).foregroundColor(mutedN)
+                    }
+                }.padding(.top, 9)
+                Spacer(minLength: 4)
+                if let n = entry.next {
+                    (Text("\(n.n) at ").foregroundColor(softN) + Text(timeFmt.string(from: n.date)).foregroundColor(.white).fontWeight(.semibold))
+                        .font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Text(entry.done >= 5 ? "All done. Alhamdulillah" : (entry.done == 0 ? "Tap to mark your prayers" : "\(5 - entry.done) to go. Keep it up."))
+                    .font(.system(size: 10.5, weight: .medium)).foregroundColor(mutedN).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 1)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            AppMark()
+        }
+        .widgetBackground(nightGrad)
+    }
+}
+
+struct PrayedWidget: Widget {
+    let kind = "PrayedWidget"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: PrayedProvider()) { PrayedView(entry: $0) }
+            .configurationDisplayName("Prayers Today")
+            .description("How many of today's five prayers you have marked as prayed, and the next prayer.")
+            .supportedFamilies([.systemSmall])
+    }
+}
+
+// MARK: - Verse of the day, night style
+
+struct VerseNightView: View {
+    let entry: AyahEntry
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if let a = entry.ayah {
+                VStack(spacing: 7) {
+                    Text(a.ar).font(.system(size: 22, weight: .medium)).foregroundColor(.white)
+                        .multilineTextAlignment(.center).environment(\.layoutDirection, .rightToLeft)
+                        .lineLimit(2).minimumScaleFactor(0.55)
+                    Text("“\(a.en)”").font(.system(size: 12.5, weight: .medium)).foregroundColor(Color(red: 0.89, green: 0.93, blue: 0.97))
+                        .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.7)
+                    Text("\(a.ref.uppercased()) · VERSE OF THE DAY").font(.system(size: 9, weight: .bold)).kerning(0.9).foregroundColor(goldN).lineLimit(1).minimumScaleFactor(0.7)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
+            } else {
+                Text("Open Quran & Duas once to load today's verse").font(.system(size: 13)).foregroundColor(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            AppMark()
+        }
+        .widgetBackground(verseGrad)
+    }
+}
+
+struct VerseNightWidget: Widget {
+    let kind = "VerseNightWidget"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: AyahProvider()) { VerseNightView(entry: $0) }
+            .configurationDisplayName("Verse of the Day · Night")
+            .description("Today's verse in Arabic and English, in a dark blue style.")
+            .supportedFamilies([.systemMedium])
+    }
+}
+
 // MARK: - Bundle
 
 @main
@@ -325,5 +642,9 @@ struct QuranWidgetBundle: WidgetBundle {
     var body: some Widget {
         PrayerWidget()
         AyahWidget()
+        IslamicDateWidget()
+        IslamicCalendarWidget()
+        PrayedWidget()
+        VerseNightWidget()
     }
 }

@@ -233,7 +233,25 @@
     }
     let hijri = '';
     try { const h = QX.hijriToday(); if (h) hijri = QX.hijriStr(h); } catch (e) {}
-    return { v: 1, loc: QX.LOC ? QX.LOC.name : '', updated: now.getTime(), prayers, ayahs, hijri };
+    // Islamic calendar for the date and calendar widgets: from the 1st of this Hijri month to 45 days ahead
+    const cal = [];
+    try {
+      const short = (t) => t.split('\n')[0].replace(/\s*[–-]\s*\(.*$/, '').replace(/\s*[–-]\s*the \d+\w* Holy Imam.*$/i, '')
+        .replace(/\((a\.s|s\.a|sawaw|s\.a\.w\.a)\.?\)/g, ' ($1)').replace(/\(sawaw\)/, '(s.a.w.a.)').replace(/\s+/g, ' ').trim();
+      const h0 = QX.hijriOf(now);
+      if (h0) {
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (h0.d - 1));
+        for (let i = 0; i < h0.d - 1 + 46; i++) {
+          const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), h = QX.hijriOf(dt);
+          if (!h) break;
+          const ev = QX.eventsOn(h).map((e) => [e[1], short(e[2])]);
+          cal.push({ d: ymd(dt), hd: h.d, hm: h.m, hy: h.y, w: dt.getDay(), ev });
+        }
+      }
+    } catch (e) {}
+    const pd = QX.prayedToday ? QX.prayedToday() : [];
+    return { v: 2, loc: QX.LOC ? QX.LOC.name : '', updated: now.getTime(), prayers, ayahs, hijri,
+      months: QX.HM, cal, prayed: { d: ymd(now), k: pd } };
   }
   async function updateWidgets() {
     if (!window.QX || !window.Q) return;
@@ -479,7 +497,7 @@
     } catch (e) {}
   }
 
-  window.NH = { setPref, alertsOn: () => alertsOn, toggleAlerts, alertStatus, testAlert, refresh, startCompass, getLocation, platform, setIcon, audio };
+  window.NH = { widgets: updateWidgets, setPref, alertsOn: () => alertsOn, toggleAlerts, alertStatus, testAlert, refresh, startCompass, getLocation, platform, setIcon, audio };
 
   try {
     LN.addListener('localNotificationReceived', (n) => {

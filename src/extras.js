@@ -630,6 +630,10 @@ function tzOffset(tz,date){
 }
 function localYMD(tz,date){try{const p={};new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'numeric',day:'numeric'}).formatToParts(date).forEach(x=>p[x.type]=x.value);return[+p.year,+p.month,+p.day]}catch(e){return[date.getFullYear(),date.getMonth()+1,date.getDate()]}}
 const PR=[['fajr','Fajr','فجر',1],['sunrise','Sunrise','طلوع آفتاب',0],['dhuhr','Dhuhr','ظہر',1],['asr','Asr','عصر',1],['sunset','Sunset','غروب آفتاب',0],['maghrib','Maghrib','مغرب',1],['isha','Isha','عشاء',1],['midnight','Midnight','نصف شب',0]];
+const ymdL=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function prayedToday(){const v=store.get('prayed',{});return v&&v.d===ymdL(new Date())?(v.k||[]):[]}
+function togglePrayed(k){const cur=prayedToday(),on=!cur.includes(k);const nk=on?cur.concat(k):cur.filter(x=>x!==k);
+  store.set('prayed',{d:ymdL(new Date()),k:nk});if(window.NH&&NH.widgets)NH.widgets();return on}
 function timesFor(loc,date){ // returns {key: Date}
   const [y,m,d]=localYMD(loc.tz,date), base=Date.UTC(y,m-1,d);
   const off=tzOffset(loc.tz,new Date(base+12*3600e3));
@@ -765,10 +769,11 @@ function renderPrayer(){
   }
   const now=new Date(),T=timesFor(LOC,now),np=nextPrayer();
   let dstr='';try{dstr=now.toLocaleDateString([], {timeZone:LOC.tz,weekday:'long',day:'numeric',month:'long'})}catch(e){}
+  const PD=prayedToday();
   app.innerHTML=`${pgBan('اَوْقَاتُ الصَّلٰوة','Prayer Times','Shia Ithna Ashari')}
    <div class="card loc"><b>📍 ${esc(LOC.name)}<br><small class="hint">${esc(dstr)}${window.NH&&LOC.auto!==false?' · 📡 automatic':''}</small></b><button class="btn" id="chg">Change</button></div>
    <div class="next" id="nextBox"></div>
-   <div class="card ptable">${PR.map(([k,n,u,main])=>`<div class="pr${main?'':' minor'}${np&&np.k===k?' now':''}"><span>${n}</span><span class="ur">${u}</span><b>${fmt(LOC,T[k])}</b>
+   <div class="card ptable">${PR.map(([k,n,u,main])=>`<div class="pr${main?'':' minor'}${np&&np.k===k?' now':''}">${main?`<button class="pchk${PD.includes(k)?' on':''}" data-pk="${k}" aria-pressed="${PD.includes(k)}" aria-label="Mark ${n} as prayed"><svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></svg></button>`:'<span class="pchk-gap"></span>'}<span>${n}</span><span class="ur">${u}</span><b>${fmt(LOC,T[k])}</b>
       ${main?`<button class="bell${ALERTS[k]?' on':''}" data-k="${k}" aria-hidden="true" tabindex="-1">${ALERTS[k]?icons.bell:icons.belloff}</button><button class="ios-sw sm${ALERTS[k]?' on':''}" data-k="${k}" role="switch" aria-checked="${ALERTS[k]?'true':'false'}" aria-label="Azan alert for ${n}"></button>`:'<span class="pr-gap"></span>'}</div>`).join('')}</div>
    <button class="card tsb-open" id="tsbOpen" type="button"><span class="tsb-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="4" r="1.6"/><circle cx="17.2" cy="6.2" r="1.6"/><circle cx="19.4" cy="11.4" r="1.6"/><circle cx="17.2" cy="16.6" r="1.6"/><circle cx="6.8" cy="6.2" r="1.6"/><circle cx="4.6" cy="11.4" r="1.6"/><circle cx="6.8" cy="16.6" r="1.6"/><circle cx="12" cy="18.8" r="1.6"/><path d="M12 20.4v2.6"/></svg></span><span class="t"><b>Tasbih</b><small>Counter for the Tasbih of Fatima Zahra (s.a.), salawat and dhikr</small></span><span class="dcat-go" style="display:block">›</span></button>
    <div class="card azc">
@@ -796,6 +801,8 @@ function renderPrayer(){
    <div class="foot">Method: Shia Ithna Ashari (Jafari, Leva Institute Qum) — Fajr 16°, Maghrib 4°, Isha 14°, midnight = halfway from sunset to Fajr.<br>Times may differ by a few minutes from your local mosque's timetable.</div>`;
   updateNext();
   $('chg').onclick=()=>{editing=true;renderPrayer()};
+  app.querySelectorAll('.ptable [data-pk]').forEach(b=>b.onclick=()=>{const on=togglePrayed(b.dataset.pk);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
+    const n=prayedToday().length;toast(on?(n===5?'All 5 prayers done today. Alhamdulillah':n+' of 5 prayed today'):'Unmarked')});
   app.querySelectorAll('.ptable [data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;ALERTS[k]=!ALERTS[k];store.set('alerts',ALERTS);window.NH&&NH.refresh();renderPrayer()});
   if($('tsbOpen'))$('tsbOpen').onclick=()=>tasbihOpen();
   if(window.NH)$('arm').onclick=async()=>{await NH.toggleAlerts();renderPrayer()};
@@ -1267,5 +1274,5 @@ window.XR=function(h){
   return false;
 };
 setInterval(tick,1000);
-window.QX={renderMarks,duaFrom:h=>NAV.from[h]||NAV.from[qBase(h)]||'',tasbihOpen,pgBan,bookUp,meritsHTML,autoLocate,locateMe,get LOC(){return LOC},get ALERTS(){return ALERTS},timesFor,PR,nextPrayer,fmt,DAILY,LIST,UD,DU,slotFor,get AZ(){return AZ},playAlert,stopAlert,hijriToday:()=>HFMT?hijriToday():null,hijriStr,eventsOn,evTitle,HMU,HM};
+window.QX={renderMarks,duaFrom:h=>NAV.from[h]||NAV.from[qBase(h)]||'',tasbihOpen,pgBan,bookUp,meritsHTML,autoLocate,locateMe,get LOC(){return LOC},get ALERTS(){return ALERTS},timesFor,PR,nextPrayer,fmt,DAILY,LIST,UD,DU,slotFor,get AZ(){return AZ},playAlert,stopAlert,hijriToday:()=>HFMT?hijriToday():null,hijriStr,eventsOn,evTitle,HMU,HM,hijriOf:dt=>HFMT?hijri(...civ(dt)):null,prayedToday};
 })();
